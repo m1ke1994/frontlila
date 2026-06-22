@@ -1,0 +1,380 @@
+<<<<<<< HEAD
+from django.core.management import call_command
+from django.core.management.base import BaseCommand
+=======
+﻿from copy import deepcopy
+
+import os
+
+from django.contrib.auth import get_user_model
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
+
+from apps.sites.models import SectionSchema, Site, SiteSection
+
+SITE_DATA = {
+    "name": "Сайт медитации",
+    "slug": "meditation",
+    "domain": os.getenv("MEDITATION_SITE_DOMAIN", "localhost:5173"),
+    "is_active": True,
+}
+
+SECTION_SEEDS = [
+    {
+        "key": "hero",
+        "title": "Hero",
+        "order": 1,
+        "schema": {
+            "fields": [
+                {"key": "title", "label": "Title", "type": "text"},
+                {"key": "subtitle", "label": "Subtitle", "type": "text"},
+                {"key": "description", "label": "Description", "type": "textarea"},
+                {"key": "buttonText", "label": "Button text", "type": "text"},
+                {"key": "buttonLink", "label": "Button link", "type": "text"},
+                {"key": "backgroundVideo", "label": "Background video", "type": "video"},
+                {"key": "backgroundImage", "label": "Background image", "type": "image"},
+            ]
+        },
+        "content": {
+            "title": "Лила Москва",
+            "subtitle": "Игра, медитация и практика осознанности",
+            "description": "Мягкая практика для возвращения ясности, ресурса и контакта с собой.",
+            "buttonText": "Записаться",
+            "buttonLink": "#contacts",
+            "backgroundVideo": "/images/Lila_Olga_2.2_compressed.mp4",
+            "backgroundImage": "/images/Lila_Olga_2.2.poster.jpg",
+        },
+    },
+    {
+        "key": "about",
+        "title": "About",
+        "order": 2,
+        "schema": {
+            "fields": [
+                {"key": "title", "label": "Title", "type": "text"},
+                {"key": "text", "label": "Text", "type": "textarea"},
+                {"key": "image", "label": "Image", "type": "image"},
+                {
+                    "key": "items",
+                    "label": "Items",
+                    "type": "repeater",
+                    "fields": [
+                        {"key": "title", "label": "Title", "type": "text"},
+                        {"key": "text", "label": "Text", "type": "textarea"},
+                    ],
+                },
+            ]
+        },
+        "content": {
+            "title": "О проекте",
+            "text": "Пространство для внимательной и бережной работы с внутренним состоянием.",
+            "image": "/images/2025-02-26 12-35-42.JPG",
+            "items": [
+                {"title": "Без спешки", "text": "Практика проходит в комфортном ритме."},
+                {"title": "С проводником", "text": "Поддержка и ясные шаги на каждом этапе."},
+            ],
+        },
+    },
+    {
+        "key": "services",
+        "title": "Services",
+        "order": 3,
+        "schema": {
+            "fields": [
+                {"key": "title", "label": "Title", "type": "text"},
+                {"key": "description", "label": "Description", "type": "textarea"},
+                {
+                    "key": "items",
+                    "label": "Items",
+                    "type": "repeater",
+                    "fields": [
+                        {"key": "title", "label": "Title", "type": "text"},
+                        {"key": "description", "label": "Description", "type": "textarea"},
+                        {"key": "image", "label": "Image", "type": "image"},
+                        {"key": "type", "label": "Type", "type": "text"},
+                    ],
+                },
+            ]
+        },
+        "content": {
+            "title": "Медитации",
+            "description": "Форматы практики для восстановления и внутреннего баланса.",
+            "items": [
+                {
+                    "title": "Глубокое расслабление",
+                    "description": "Снятие напряжения и возвращение в спокойное состояние.",
+                    "image": "/images/m1.jpg",
+                    "type": "image",
+                },
+                {
+                    "title": "Восстановление ресурса",
+                    "description": "Практика дыхания и тишины для внутренней опоры.",
+                    "image": "/images/m3.jpg",
+                    "type": "image",
+                },
+            ],
+        },
+    },
+    {
+        "key": "prices",
+        "title": "Prices",
+        "order": 4,
+        "schema": {
+            "fields": [
+                {"key": "title", "label": "Title", "type": "text"},
+                {
+                    "key": "items",
+                    "label": "Items",
+                    "type": "repeater",
+                    "fields": [
+                        {"key": "title", "label": "Title", "type": "text"},
+                        {"key": "price", "label": "Price", "type": "text"},
+                        {"key": "duration", "label": "Duration", "type": "text"},
+                        {"key": "description", "label": "Description", "type": "textarea"},
+                    ],
+                },
+            ]
+        },
+        "content": {
+            "title": "Форматы услуг",
+            "items": [
+                {
+                    "title": "Индивидуальная игра Лила",
+                    "price": "18 000 ₽",
+                    "duration": "4 часа",
+                    "description": "Личная встреча с глубоким разбором запроса.",
+                },
+                {
+                    "title": "Групповая медитация",
+                    "price": "по запросу",
+                    "duration": "1 час",
+                    "description": "Спокойная практика в группе в удобном темпе.",
+                },
+            ],
+        },
+    },
+    {
+        "key": "gallery",
+        "title": "Gallery",
+        "order": 5,
+        "schema": {
+            "fields": [
+                {"key": "title", "label": "Title", "type": "text"},
+                {
+                    "key": "items",
+                    "label": "Items",
+                    "type": "repeater",
+                    "fields": [
+                        {"key": "src", "label": "Source", "type": "image"},
+                        {"key": "alt", "label": "Alt", "type": "text"},
+                        {"key": "title", "label": "Title", "type": "text"},
+                    ],
+                },
+            ]
+        },
+        "content": {
+            "title": "Галерея",
+            "items": [
+                {"src": "/images/DSC08101.JPG", "alt": "Практика", "title": "Пространство встречи"},
+                {"src": "/images/IMG_5131.JPG", "alt": "Детали", "title": "Детали пространства"},
+            ],
+        },
+    },
+    {
+        "key": "reviews",
+        "title": "Reviews",
+        "order": 6,
+        "schema": {
+            "fields": [
+                {"key": "title", "label": "Title", "type": "text"},
+                {
+                    "key": "items",
+                    "label": "Items",
+                    "type": "repeater",
+                    "fields": [
+                        {"key": "name", "label": "Name", "type": "text"},
+                        {"key": "date", "label": "Date", "type": "text"},
+                        {"key": "avatar", "label": "Avatar", "type": "image"},
+                        {"key": "text", "label": "Text", "type": "textarea"},
+                    ],
+                },
+            ]
+        },
+        "content": {
+            "title": "Отзывы участников",
+            "items": [
+                {
+                    "name": "Участница игры",
+                    "date": "Отзыв из Telegram",
+                    "avatar": "/images/IMG_1245.JPG",
+                    "text": "Очень бережный формат, после игры появилось больше ясности и спокойствия.",
+                },
+                {
+                    "name": "Участница игры",
+                    "date": "Отзыв из Telegram",
+                    "avatar": "/images/IMG_1246.JPG",
+                    "text": "Комфортная атмосфера, глубокий процесс и практические инсайты.",
+                },
+            ],
+        },
+    },
+    {
+        "key": "contacts",
+        "title": "Contacts",
+        "order": 7,
+        "schema": {
+            "fields": [
+                {"key": "title", "label": "Title", "type": "text"},
+                {"key": "phone", "label": "Phone", "type": "text"},
+                {"key": "email", "label": "Email", "type": "text"},
+                {"key": "telegram", "label": "Telegram", "type": "text"},
+                {"key": "address", "label": "Address", "type": "textarea"},
+            ]
+        },
+        "content": {
+            "title": "Контакты и запись",
+            "phone": "+7 903 198-91-88",
+            "email": "",
+            "telegram": "@leelabirdcase",
+            "address": "Москва, ул. Ботаническая, 33В стр 1",
+        },
+    },
+    {
+        "key": "footer",
+        "title": "Footer",
+        "order": 8,
+        "schema": {
+            "fields": [
+                {"key": "text", "label": "Text", "type": "textarea"},
+                {
+                    "key": "links",
+                    "label": "Links",
+                    "type": "repeater",
+                    "fields": [
+                        {"key": "label", "label": "Label", "type": "text"},
+                        {"key": "href", "label": "Href", "type": "text"},
+                        {"key": "target", "label": "Target", "type": "text"},
+                    ],
+                },
+            ]
+        },
+        "content": {
+            "text": "Игра Лила в Москве - путь к ясности через честный диалог с собой.",
+            "links": [
+                {"label": "Telegram", "href": "https://t.me/leelabirdcase", "target": "_blank"},
+                {"label": "Записаться", "href": "#contacts", "target": "_self"},
+            ],
+        },
+    },
+]
+>>>>>>> 7bc9fa2e5d97f4c2d47465a63844f67f6a66ddf6
+
+
+class Command(BaseCommand):
+    help = "Compatibility wrapper. Use seed_demo_data for the a-meditation public site."
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--force-content",
+            action="store_true",
+            help="Pass through to seed_demo_data and replace existing section content with seed values.",
+        )
+        parser.add_argument(
+            "--reset-users",
+            action="store_true",
+            help="Pass through to seed_demo_data. Never enabled by default.",
+        )
+
+    def handle(self, *args, **options):
+<<<<<<< HEAD
+        self.stdout.write(
+            self.style.WARNING(
+                "seed_meditation_site is deprecated. Running seed_demo_data for slug 'a-meditation'..."
+=======
+        self.user_email = os.getenv("MEDITATION_USER_EMAIL", "").strip().lower()
+        self.user_password = os.getenv("MEDITATION_USER_PASSWORD", "")
+        self.user_username = os.getenv("MEDITATION_USER_USERNAME", "").strip() or self.user_email
+        if not self.user_email or not self.user_password:
+            raise CommandError(
+                "MEDITATION_USER_EMAIL and MEDITATION_USER_PASSWORD must be set before running seed_meditation_site"
+            )
+
+        with transaction.atomic():
+            user = self._upsert_user()
+            site = self._upsert_site(user)
+            created_count, updated_count = self._upsert_sections(site)
+
+        self.stdout.write(self.style.SUCCESS("Seed completed."))
+        self.stdout.write(f"User: {self.user_email}")
+        self.stdout.write("Password configured from MEDITATION_USER_PASSWORD")
+        self.stdout.write(f"Site: {site.slug} ({site.domain})")
+        self.stdout.write(f"Sections created: {created_count}, updated: {updated_count}")
+
+    def _upsert_user(self):
+        user_model = get_user_model()
+        user, created = user_model.objects.get_or_create(
+            email=self.user_email,
+            defaults={"username": self.user_username},
+        )
+
+        changed = False
+        if user.username != self.user_username:
+            user.username = self.user_username
+            changed = True
+
+        if not user.check_password(self.user_password):
+            user.set_password(self.user_password)
+            changed = True
+
+        if created or changed:
+            user.save()
+
+        return user
+
+    def _upsert_site(self, user):
+        site, created = Site.objects.get_or_create(
+            slug=SITE_DATA["slug"],
+            defaults={
+                "name": SITE_DATA["name"],
+                "domain": SITE_DATA["domain"],
+                "owner": user,
+                "is_active": SITE_DATA["is_active"],
+            },
+        )
+
+        changed = False
+        for field in ("name", "domain", "is_active"):
+            value = SITE_DATA[field]
+            if getattr(site, field) != value:
+                setattr(site, field, value)
+                changed = True
+
+        if site.owner_id != user.id:
+            site.owner = user
+            changed = True
+
+        if created or changed:
+            site.save()
+
+        return site
+
+    def _upsert_sections(self, site):
+        created_count = 0
+        updated_count = 0
+
+        for seed in SECTION_SEEDS:
+            SectionSchema.objects.update_or_create(
+                section_key=seed["key"],
+                defaults={
+                    "title": seed["title"],
+                    "schema": deepcopy(seed["schema"]),
+                    "description": f"Auto schema for section '{seed['key']}'",
+                },
+>>>>>>> 7bc9fa2e5d97f4c2d47465a63844f67f6a66ddf6
+            )
+        )
+        call_command(
+            "seed_demo_data",
+            force_content=options["force_content"],
+            reset_users=options["reset_users"],
+        )
